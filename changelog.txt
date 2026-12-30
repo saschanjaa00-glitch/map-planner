@@ -1,0 +1,19 @@
+---------------------------------------------------------------------------------------------------
+Version: 1.11.0
+Date: 2026-12-30
+  Features:
+    - An opacity slider for each plan, to see more of what lies underneath.
+---------------------------------------------------------------------------------------------------
+Version: 1.10.1
+Date: 2026-12-30
+  Major Features:
+    - First public release.
+  Features:
+    - Draw on the map and on the ground: freehand, lines, arrows, squares, circles, 12 ready-made shapes, text and icons.
+    - Free shapes: place the dots yourself, then move the dots and bend the curves.
+    - Seven kinds of line in three thicknesses: solid, dashed, dotted, wavy, rails, belts and bots.
+    - Any color, with a color wheel and ten color squares you can change.
+    - Private plans, and shared plans that the whole team can draw on.
+    - Every player shows or hides plans for themselves.
+    - Export a plan as text and import it in another save.
+    - Works with and without Space Age.

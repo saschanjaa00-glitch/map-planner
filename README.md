@@ -60,7 +60,7 @@ Hold **Shift** while drawing to follow the grid.
 | Ctrl + click on a color square | Change that color |
 | Right-click on the Map Planner button | Hide or show all plans |
 
-You can change the first two under Settings, Controls.
+You can change the first two in the game under Settings, Controls, in the section for mods.
 
 ## Good to know
 

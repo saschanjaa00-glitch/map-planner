@@ -24,6 +24,7 @@ local ICON_PIXELS = 40
 local TEXT_PIXELS = { 16, 24, 40 } -- how high small, medium and large letters look, in the same way
 local CLICK_PIXELS = 6        -- a shorter drag than this counts as a click
 local ERASER_PIXELS = 10
+local PART_PIXELS = { 7, 14, 28 } -- the radius of the small, medium and large eraser that takes only a part
 local DOT_PIXELS = 10         -- how near to a dot of a free shape counts as on it
 local STROKE_STEP_PIXELS = 3
 local MAX_STROKE_POINTS = 2000
@@ -779,17 +780,63 @@ end
 
 -- Erasing --------------------------------------------------------------------------------------------------------------
 
+-- The size of the eraser that takes a part, as a ring around the mouse. Only this player sees it.
+local function show_eraser(player, drag, surface, radius)
+  if drag.ring == radius then return end
+  if drag.guides then clear_guides(drag.guides) end
+  drag.guides, drag.ring = nil, radius
+  if not radius then return end
+  local guides = {}
+  for _, chart in ipairs({ false, true }) do
+    for _, ring in ipairs({ { tiles(player, 1), SHADE_COLOR }, { 0, GUIDE_COLOR } }) do
+      guides[#guides + 1] = rendering.draw_circle({
+        color = ring[2], radius = radius + ring[1], width = 32 * tiles(player, 1.5), filled = false, target = { type = "cursor" },
+        surface = surface, forces = { player.force }, players = { player }, render_mode = chart and "chart" or nil
+      })
+    end
+  end
+  drag.guides = guides
+end
+
 -- A click takes the newest drawing under the mouse. A sweep takes everything between the last reported position and this
--- one, so a quick movement leaves nothing standing in between.
-local function erase(player, data, surface, from, to)
+-- one, so a quick movement leaves nothing standing in between. With part, only what lies under the eraser goes.
+-- Everything one press of the button erases is one step for undo.
+local function erase(player, data, surface, from, to, part)
   local plan = visible_plan(player, data)
   if not plan then return end
-  local reach = tiles(player, ERASER_PIXELS)
-  if drawing.distance(from, to) == 0 then
-    plans.remove_shape(plan, plans.shape_at(plan, surface.index, to, reach))
+  local drag = data.drag
+  local erased = drag and drag.erased
+  local function before(id)
+    if not erased then
+      erased = {}
+      if drag then drag.erased = erased end
+      remember(data, { plan = plan.id, erased = erased })
+    end
+    erased[id] = erased[id] or { shape = plans.snapshot(plan, id) }
+  end
+  local radius = part and tiles(player, PART_PIXELS[data.eraser_size or 2]) or nil
+  if drag then show_eraser(player, drag, surface, radius) end
+  if part then
+    plans.erase_part(player.force, plan, surface.index, from, to, radius, before, function(id) erased[id].gone = true end)
     return
   end
-  for _, id in ipairs(plans.shapes_along(plan, surface.index, from, to, reach)) do plans.remove_shape(plan, id) end
+  local reach = tiles(player, ERASER_PIXELS)
+  local found = drawing.distance(from, to) == 0 and { plans.shape_at(plan, surface.index, to, reach) }
+    or plans.shapes_along(plan, surface.index, from, to, reach)
+  for _, id in ipairs(found) do
+    before(id)
+    erased[id].gone = true
+    plans.remove_shape(plan, id)
+  end
+end
+
+-- Brings back what one press of the button has erased. A drawing that someone else has deleted since stays away.
+local function undo_erasing(player, plan, erased)
+  local any = false
+  for id, entry in pairs(erased) do
+    if plan and (entry.gone or plan.shapes[id]) and plans.put_shape(player.force, plan, id, entry.shape) then any = true end
+  end
+  return any
 end
 
 -- Whoever uses a tool on the ground wants to see the plans there. Returns true when they were hidden.
@@ -817,7 +864,7 @@ function input.on_start(player, event)
   end
   data.drag = { surface = event.surface.index, start = start, last = start }
   if data.tool == "eraser" then
-    erase(player, data, event.surface, start, start)
+    erase(player, data, event.surface, start, start, snaps(event))
     return false
   elseif data.tool == "move" then
     take_hold(player, data, event.surface, start)
@@ -854,7 +901,9 @@ function input.on_change(player, event)
   if drag.blocked then return changed end
 
   if data.tool == "eraser" then
-    erase(player, data, event.surface, drag.last, at)
+    -- Small movements are gathered, because the eraser is round and covers them anyway.
+    if drag.ring and snaps(event) and drawing.distance(drag.last, at) < drag.ring / 3 then return changed end
+    erase(player, data, event.surface, drag.last, at, snaps(event))
     drag.last = at
     return changed
   elseif data.tool == "move" then
@@ -964,7 +1013,7 @@ function input.on_finish(player, event)
   if data.tool == "eraser" then
     -- The press has already erased here, so letting go in the same place must not take the next drawing below it.
     local from = drag and drag.last or start
-    if not drag or drawing.distance(from, at) > 0 then erase(player, data, event.surface, from, at) end
+    if not drag or drawing.distance(from, at) > 0 then erase(player, data, event.surface, from, at, snaps(event)) end
   elseif data.tool == "move" then
     if not drag then
       data.drag = { surface = event.surface.index, start = start, last = start }
@@ -1014,7 +1063,12 @@ function input.undo(player)
   while #data.history > 0 do
     local entry = table.remove(data.history)
     local plan = plans.find(player, entry.plan)
-    if entry.points then
+    if entry.erased then
+      if undo_erasing(player, plan, entry.erased) then
+        input.refresh_dots(player)
+        return true
+      end
+    elseif entry.points then
       if plans.reshape(player.force, plan, entry.shape, entry.points) then
         input.refresh_dots(player)
         return true

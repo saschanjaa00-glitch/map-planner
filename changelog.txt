@@ -1,4 +1,16 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.12.0
+Date: 2026-12-31
+  Features:
+    - Hold Shift with the eraser to erase only the part of a drawing under the mouse, in three sizes. Without Shift it still erases whole drawings.
+    - Undo also brings back what you have erased.
+  Changes:
+    - New and imported plans are private until you share them. Plans that are shared already stay shared.
+    - Deleting a teammate's shared plan only takes it off your own list. Only the player who made it can delete it for everyone.
+    - Without a chosen plan, drawing uses the newest plan of your own and never a teammate's.
+  Graphics:
+    - An eraser instead of the garbage can for the eraser tool.
+---------------------------------------------------------------------------------------------------
 Version: 1.11.2
 Date: 2026-12-31
   Graphics:

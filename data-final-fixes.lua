@@ -15,7 +15,7 @@ local function white(tint)
 end
 
 -- The game has no pictures for these, so they come with the mod: black like the game's own, or in Everwood's colors.
-for _, name in ipairs({ "arrow", "shapes", "path", "points", "text", "move", "shared", "private" }) do
+for _, name in ipairs({ "arrow", "shapes", "path", "points", "text", "move", "eraser", "shared", "private" }) do
   data:extend({
     {
       type = "sprite",
@@ -85,12 +85,12 @@ data:extend({ pencil })
 
 -- The item in the hand looks like the tool's button.
 for tool, name in pairs({
-  line = "line_icon", square = "brush_square_shape", circle = "brush_circle_shape", icon = "custom_tag_icon", eraser = "trash"
+  line = "line_icon", square = "brush_square_shape", circle = "brush_circle_shape", icon = "custom_tag_icon"
 }) do
   local item = data.raw["selection-tool"]["map-planner-tool-" .. tool]
   item.icon, item.icon_size = game_picture(name)
 end
-for tool, name in pairs({ free = "free", arrow = "arrow", preset = "shapes", path = "path", points = "points", text = "text", move = "move" }) do
+for tool, name in pairs({ free = "free", arrow = "arrow", preset = "shapes", path = "path", points = "points", text = "text", move = "move", eraser = "eraser" }) do
   local item, picture = data.raw["selection-tool"]["map-planner-tool-" .. tool], data.raw.sprite["map-planner-" .. name]
   item.icon, item.icon_size = picture.filename, picture.size or picture.width
 end

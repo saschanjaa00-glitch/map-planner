@@ -1,11 +1,11 @@
 -- Turns stored shapes into render objects, and answers geometry questions about them.
 --
 -- A shape is plain data:
---   type     "free", "line", "arrow", "square", "circle", "preset", "path", "text" or "icon"
+--   type     "free", "line", "arrow", "square", "circle", "preset", "path", "cut", "text" or "icon"
 --   surface  surface index
 --   points   list of {x, y}. free: the whole stroke. line and arrow: start, end. square: two corners.
 --            circle and preset: the middle and a point on the edge. text and icon: the middle.
---            path: three for each dot, see paths.lua
+--            path: three for each dot, see paths.lua. cut: what the eraser has left, see cutting.lua
 --   color    {r, g, b, a}
 --   width    line width in pixels (32 per tile)
 --   line     how the line looks, one of strokes.STYLES. nil when it is solid
@@ -21,6 +21,7 @@
 --   simple   true when it shows as a solid line for now, because its plan has grown very heavy
 --   box      the box around it, set once the shape is part of a plan
 local color = require("scripts.color")
+local cutting = require("scripts.cutting")
 local paths = require("scripts.paths")
 local shapes = require("scripts.shapes")
 local strokes = require("scripts.strokes")
@@ -96,8 +97,9 @@ end
 
 local renderers = {}
 
+-- What the eraser has left of a circle or a curve has many corners, which a strip joins without a seam.
 local function add_path(shape, common, points, width)
-  local strips = shape.opacity and strokes.strips(points, width / 32)
+  local strips = (shape.opacity or shape.type == "cut") and strokes.strips(points, width / 32)
   if strips then
     for _, strip in ipairs(strips) do
       shape.objects[#shape.objects + 1] = rendering.draw_polygon(common({ color = shape.color, vertices = strip }))
@@ -168,12 +170,14 @@ function renderers.line(shape, common, width)
   add_line(shape, common, shape.points[1], shape.points[2], width)
 end
 
-function renderers.arrow(shape, common, width)
-  local from, tip = shape.points[1], shape.points[2]
+-- head is the length of the arrowhead, for an arrow that has lost a part of its line.
+function renderers.arrow(shape, common, width, points, head)
+  points = points or shape.points
+  local from, tip = points[1], points[#points]
   local length = drawing.distance(from, tip)
   if length == 0 then return end
   local dx, dy = (tip.x - from.x) / length, (tip.y - from.y) / length
-  local head = math.min(width / 32 * 5, length * 0.6)
+  head = math.min(head and head * width / shape.width or cutting.arrowhead(width, length), length)
   local half = head * 0.45
   local base = { x = tip.x - dx * head, y = tip.y - dy * head }
   -- The line runs a little into the head, so no gap shows between the two. In a see-through arrow that would show.
@@ -188,6 +192,21 @@ function renderers.arrow(shape, common, width)
       { x = base.x + dy * half, y = base.y - dx * half }
     }
   }))
+end
+
+function renderers.cut(shape, common, width)
+  if shape.inside then
+    for _, strip in ipairs(cutting.strips(shape.inside)) do
+      shape.objects[#shape.objects + 1] = rendering.draw_polygon(common({
+        color = color.see_through(shape.fill or shape.color, FILL_ALPHA), vertices = strip
+      }))
+    end
+  end
+  cutting.each_line(shape, function(points, piece)
+    if piece.head then renderers.arrow(shape, common, width, points, piece.head)
+    elseif piece.thin then add_path(shape, common, points, width * 0.6)
+    else add_stroke(shape, common, points, width, piece.closed) end
+  end)
 end
 
 function renderers.square(shape, common, width)
@@ -288,7 +307,8 @@ end
 
 -- The smallest upright box around the shape. Kept with a finished shape, it makes the search for one to erase quick.
 function drawing.box(shape)
-  local first = shape.points[1]
+  local inside = shape.inside
+  local first = shape.points[1] or { x = inside.x + inside.rows[1][2], y = inside.y + inside.rows[1][1] }
   local box = { left = first.x, top = first.y, right = first.x, bottom = first.y }
   for _, point in ipairs(shape.points) do
     box.left, box.right = math.min(box.left, point.x), math.max(box.right, point.x)
@@ -299,6 +319,16 @@ function drawing.box(shape)
     return { left = first.x - x, top = first.y - y, right = first.x + x, bottom = first.y + y }
   end
   local margin = shape.width / 32 * strokes.reach(shape.line)
+  if shape.type == "cut" then
+    if inside then
+      local rows = inside.rows
+      box.top, box.bottom = math.min(box.top, inside.y + rows[1][1]), math.max(box.bottom, inside.y + rows[#rows][1])
+      for _, row in ipairs(rows) do
+        if #row > 1 then box.left, box.right = math.min(box.left, inside.x + row[2]), math.max(box.right, inside.x + row[#row]) end
+      end
+    end
+    for _, piece in ipairs(shape.pieces) do margin = math.max(margin, (piece.head or 0) * 0.45) end
+  end
   if shape.type == "preset" then
     margin = margin + shapes.size(first, shape.points[2])
     box.left, box.right, box.top, box.bottom = first.x, first.x, first.y, first.y
@@ -376,6 +406,17 @@ function drawing.touches(shape, position, reach, outline)
   elseif shape.type == "path" then
     points = outline or drawing.outline(shape)
     if shape.filled and shape.closed and is_inside(position, points) then return true end
+  end
+  if shape.type == "cut" then
+    if shape.inside and cutting.is_inside(shape.inside, position) then return true end
+    local at = 0
+    for _, piece in ipairs(shape.pieces) do
+      for i = at + 2, at + piece.count do
+        if distance_to_segment(position, points[i - 1], points[i]) <= reach then return true end
+      end
+      at = at + piece.count
+    end
+    return false
   end
   for i = 2, #points do
     if distance_to_segment(position, points[i - 1], points[i]) <= reach then return true end

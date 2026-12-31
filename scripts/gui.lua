@@ -43,7 +43,7 @@ local TOOL_SPRITES = {
   text = "map-planner-text",
   icon = "utility/custom_tag_icon",
   move = "map-planner-move",
-  eraser = "utility/trash"
+  eraser = "map-planner-eraser"
 }
 
 local function get_window(player)
@@ -121,6 +121,7 @@ local function build_tools(parent, data)
     type = "button", name = "map_planner_remove_dot", style = "map_planner_half_button", caption = { "map-planner.remove-dot" },
     tooltip = { "map-planner.remove-dot-tooltip" }, tags = { map_planner = "remove_dot" }
   })
+  options.add({ type = "label", name = "map_planner_eraser_hint", caption = { "map-planner.eraser-hint" } })
   options.add({ type = "label", name = "map_planner_text_hint", caption = { "map-planner.text-hint" } })
   options.add({ type = "label", name = "map_planner_icon_caption", style = "map_planner_side_label", caption = { "map-planner.icon" } })
   local names = {}
@@ -289,11 +290,14 @@ function gui.refresh_tools(player)
   local has_line = not data.tool or input.has_line(data.tool)
   -- With the text tool the three thicknesses are three sizes of letters.
   local letters = data.tool == "text"
-  local chosen, kind = letters and (data.text_size or 2) or data.thickness or 1, letters and "letters-" or "thickness-"
+  -- With the eraser they are the size of what goes when Shift is held.
+  local eraser = data.tool == "eraser"
+  local chosen = letters and (data.text_size or 2) or eraser and (data.eraser_size or 2) or data.thickness or 1
+  local kind = letters and "letters-" or "thickness-"
   for thickness = 1, 3 do
     local button = find(window, "map_planner_thickness_" .. thickness)
-    button.toggled, button.enabled = chosen == thickness, letters or has_line
-    button.sprite, button.tooltip = "map-planner-" .. kind .. thickness, { "map-planner." .. kind .. thickness }
+    button.toggled, button.enabled = chosen == thickness, letters or eraser or has_line
+    button.sprite, button.tooltip = "map-planner-" .. kind .. thickness, { "map-planner." .. (eraser and "eraser-" or kind) .. thickness }
   end
   for _, line in ipairs(strokes.STYLES) do
     local button = find(window, "map_planner_line_" .. line)
@@ -301,7 +305,8 @@ function gui.refresh_tools(player)
   end
   local preset, text, icon = data.tool == "preset", data.tool == "text", data.tool == "icon"
   local path, dot = data.tool == "path", input.chosen_dot(player)
-  filled.visible = not text and not icon and data.tool ~= "points"
+  filled.visible = not text and not icon and data.tool ~= "points" and not eraser
+  find(window, "map_planner_eraser_hint").visible = eraser
   local curved, finish = find(window, "map_planner_curved"), find(window, "map_planner_finish")
   curved.visible, curved.state = path, data.curved or false
   finish.visible, finish.enabled = path, input.can_finish_path(player)
@@ -537,16 +542,18 @@ function gui.refresh_plans(player)
       tooltip = { data.renaming == plan.id and "map-planner.rename-confirm" or "map-planner.rename" },
       tags = { map_planner = "rename", plan = plan.id }
     })
-    -- Deleting takes the plan away from the whole team, so it needs a second click.
+    -- Deleting takes the plan away from the whole team, so it needs a second click. A teammate's plan only leaves the list
+    -- of the player who clicks.
+    local way = plan.private and "-private" or not may_switch and "-from-list" or ""
     if data.confirm_delete == plan.id then
       rows.add({
         type = "sprite-button", style = "map_planner_delete_button", sprite = "utility/check_mark_white",
-        tooltip = { plan.private and "map-planner.delete-confirm-private" or "map-planner.delete-confirm" }, tags = { map_planner = "delete", plan = plan.id }
+        tooltip = { "map-planner.delete-confirm" .. way }, tags = { map_planner = "delete", plan = plan.id }
       })
     else
       rows.add({
         type = "sprite-button", style = "map_planner_small_button", sprite = "utility/trash",
-        tooltip = { plan.private and "map-planner.delete-private" or "map-planner.delete" }, tags = { map_planner = "delete", plan = plan.id }
+        tooltip = { "map-planner.delete" .. way }, tags = { map_planner = "delete", plan = plan.id }
       })
     end
   end
@@ -857,6 +864,8 @@ function click.thickness(player, element)
     -- The click took the keyboard away from the field.
     local typing = player.gui.screen[TYPING]
     if typing then find(typing, "map_planner_label").focus() end
+  elseif data.tool == "eraser" then
+    data.eraser_size = size
   else
     data.thickness = size
   end

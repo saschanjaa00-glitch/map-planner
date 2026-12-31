@@ -7,12 +7,14 @@
 --                                 waiting_from the first of them that has not been drawn yet.
 --                                 opacity is a number below 1 for a see-through plan, and nil for an ordinary one. After a
 --                                 change, repaint is true until every shape has followed.
---                                 creator is a player index. A shared plan can be seen, drawn on, renamed and deleted
---                                 by the whole force. A private one exists for its creator only.
+--                                 creator is a player index. A plan is private at first, and exists for its creator only.
+--                                 A shared one can be seen, drawn on and renamed by the whole force. Its creator can delete
+--                                 it. Anyone else only takes it off their own list.
 -- storage.players[player.index] = the player's own settings, see plans.player_data
 -- storage.loading               = true while any plan has shapes waiting or to repaint
 require("util") -- adds table.deepcopy
 local color = require("scripts.color")
+local cutting = require("scripts.cutting")
 local drawing = require("scripts.drawing")
 local paths = require("scripts.paths")
 local shapes = require("scripts.shapes")
@@ -23,8 +25,8 @@ local plans = {}
 -- A plan is marked with the oldest format that knows everything in it, so an older version of the mod can say that it is
 -- too old instead of calling the plan broken.
 local FORMAT = 1
-local NEWEST_FORMAT = 4
-local FORMAT_OF_TYPE = { preset = 2, text = 3, path = 4 }
+local NEWEST_FORMAT = 5
+local FORMAT_OF_TYPE = { preset = 2, text = 3, path = 4, cut = 5 }
 local MAX_NAME_LENGTH = 60
 local MAX_IMPORT_LENGTH = 2000000
 local MAX_JSON_LENGTH = 16000000
@@ -90,7 +92,8 @@ function plans.player_data(player)
       show_all = true,                    -- the master toggle
       map_only = false,                   -- whether the plans show only on the map and not on the ground
       visible_plans = {},                 -- [plan id] = false when this player has hidden the plan
-      history = {}                        -- what the player has drawn and moved, newest last, for undo
+      removed_plans = {},                 -- [plan id] = true when this player has taken a teammate's plan off their list
+      history = {}                        -- what the player has drawn, moved and erased, newest last, for undo
     }
     storage.players[player.index] = data
   end
@@ -168,9 +171,11 @@ function plans.get(force, plan_id)
   return plan_id and plans.force_data(force).plans[plan_id] or nil
 end
 
--- Whether the plan exists for this player: it is shared, or it is their own.
+-- Whether the plan exists for this player: it is their own, or it is shared and they have not taken it off their list.
 function plans.can_use(player, plan)
-  return not plan.private or plan.creator == player.index
+  if plan.creator == player.index then return true end
+  local removed = plans.player_data(player).removed_plans
+  return not plan.private and not (removed and removed[plan.id])
 end
 
 -- Like get, but finds only what the player may use. Everything a player asks for goes through here.
@@ -197,7 +202,14 @@ end
 function plans.set_private(player, plan_id, private)
   local plan = plans.find(player, plan_id)
   if not plan or (private and not plans.can_make_private(player, plan)) then return end
-  if private then plan.creator = player.index end
+  if private then plan.creator = player.index
+  else
+    -- Sharing a plan brings it back to those who had taken it off their list.
+    for _, member in pairs(player.force.players) do
+      local removed = plans.player_data(member).removed_plans
+      if removed then removed[plan_id] = nil end
+    end
+  end
   plan.private = private or nil
   plans.sync_plan(player.force, plan)
 end
@@ -221,12 +233,12 @@ end
 function plans.clean_name(text) return clean(text, MAX_NAME_LENGTH) end
 function plans.clean_text(text) return clean(text, MAX_TEXT_LENGTH) end
 
--- New plans are shared.
+-- Nobody else sees a new plan until its creator shares it.
 function plans.create(player, name)
   local data = plans.force_data(player.force)
   local id = data.next_plan_id
   data.next_plan_id = id + 1
-  local plan = { id = id, name = plans.clean_name(name) or ("Plan " .. id), creator = player.index, shapes = {}, next_shape_id = 1 }
+  local plan = { id = id, name = plans.clean_name(name) or ("Plan " .. id), creator = player.index, private = true, shapes = {}, next_shape_id = 1 }
   data.plans[id] = plan
   return plan
 end
@@ -245,27 +257,41 @@ function plans.rename(player, plan_id, name)
   if plan and new_name then plan.name = new_name end
 end
 
+-- Deletes a plan of one's own. A teammate's plan only disappears for the player who asks.
 function plans.delete(player, plan_id)
   local plan, force = plans.find(player, plan_id), player.force
   if not plan then return end
+  if not plans.can_make_private(player, plan) then
+    local data = plans.player_data(player)
+    data.removed_plans = data.removed_plans or {}
+    data.removed_plans[plan_id] = true
+    data.visible_plans[plan_id] = nil
+    if data.active_plan == plan_id then data.active_plan = nil end
+    plans.sync_plan(force, plan)
+    return
+  end
   for _, shape in pairs(plan.shapes) do drawing.destroy(shape) end
   plans.force_data(force).plans[plan_id] = nil
   for _, member in pairs(force.players) do
     local data = plans.player_data(member)
     data.visible_plans[plan_id] = nil
+    if data.removed_plans then data.removed_plans[plan_id] = nil end
     if data.active_plan == plan_id then data.active_plan = nil end
   end
 end
 
--- The plan the player draws on: the chosen one, else the newest, else a new one.
+-- The plan the player draws on: the chosen one, else the newest of their own, else a new one. Never one of a teammate that
+-- they have not chosen, because then the whole team would see the drawing.
 -- A second result of true means that a plan or a setting changed and the windows need a refresh.
 function plans.ensure_active(player)
   local data = plans.player_data(player)
   local plan = plans.find(player, data.active_plan)
   local changed = false
   if not plan then
-    local list = plans.list(player)
-    plan = list[#list] or plans.create(player)
+    for _, other in ipairs(plans.list(player)) do
+      if other.creator == player.index then plan = other end
+    end
+    plan = plan or plans.create(player)
     data.active_plan = plan.id
     changed = true
   end
@@ -322,6 +348,29 @@ function plans.remove_shape(plan, shape_id)
   return true
 end
 
+-- A shape as it is now, to bring it back later. The points can be shared, because a change always makes new ones.
+function plans.snapshot(plan, shape_id)
+  local copy = {}
+  for key, value in pairs(plan.shapes[shape_id]) do
+    if key ~= "objects" and key ~= "simple" then copy[key] = value end
+  end
+  copy.objects = {}
+  return copy
+end
+
+-- Puts another shape in the place of one, or back in its place when it is gone.
+function plans.put_shape(force, plan, shape_id, shape)
+  if not game.get_surface(shape.surface) then return false end
+  plans.remove_shape(plan, shape_id)
+  shape.box = drawing.box(shape)
+  shape.opacity = plan.opacity
+  shape.simple = shape.line and (plan.parts or 0) > MAX_PARTS or nil
+  plan.shapes[shape_id] = shape
+  drawing.render(shape, force, plans.viewers(force, plan.id))
+  plan.parts = (plan.parts or 0) + #shape.objects
+  return true
+end
+
 local function shifted(points, dx, dy)
   local result = {}
   for i, point in ipairs(points) do
@@ -335,6 +384,11 @@ function plans.move_shape(force, plan, shape_id, dx, dy)
   local shape = plan and plan.shapes[shape_id]
   if not shape then return false end
   shape.points = shifted(shape.points, dx, dy)
+  local inside = shape.inside
+  if inside then
+    local at = shifted({ inside }, dx, dy)[1]
+    shape.inside = { x = at.x, y = at.y, rows = inside.rows }
+  end
   shape.box = drawing.box(shape)
   drawing.render(shape, force, plans.viewers(force, plan.id))
   return true
@@ -399,6 +453,26 @@ function plans.shapes_along(plan, surface_index, from, to, reach)
     end
   end
   return found
+end
+
+-- Takes away what lies under a sweep of the eraser. before(id) is called for every shape that is about to change, and
+-- gone(id) for one that has nothing left. Words and icons stay as they are.
+function plans.erase_part(force, plan, surface_index, from, to, radius, before, gone)
+  local near = {}
+  for id, shape in pairs(plan.shapes) do
+    if shape.surface == surface_index and cutting.can_cut(shape) and drawing.is_near(shape, from, to, radius) then near[#near + 1] = id end
+  end
+  for _, id in ipairs(near) do
+    local left = cutting.cut(plan.shapes[id], from, to, radius)
+    if left ~= nil then
+      before(id)
+      if left then plans.put_shape(force, plan, id, left)
+      else
+        plans.remove_shape(plan, id)
+        gone(id)
+      end
+    end
+  end
 end
 
 -- Draws the next waiting shapes of a plan, up to a number of render objects.
@@ -537,12 +611,20 @@ function plans.merge_forces(source_index, source_players, destination)
       for old_id, value in pairs(data.visible_plans) do
         if new_ids[old_id] then visible[new_ids[old_id]] = value end
       end
+      local removed = {}
+      for old_id in pairs(data.removed_plans or {}) do
+        if new_ids[old_id] then removed[new_ids[old_id]] = true end
+      end
+      data.removed_plans = removed
       data.visible_plans = visible
       data.active_plan = data.active_plan and new_ids[data.active_plan]
       data.renaming, data.confirm_delete = nil, nil
       local history = {}
       for _, entry in ipairs(data.history) do
-        if new_ids[entry.plan] then history[#history + 1] = { plan = new_ids[entry.plan], shape = entry.shape, dx = entry.dx, dy = entry.dy, points = entry.points } end
+        if new_ids[entry.plan] then
+          entry.plan = new_ids[entry.plan]
+          history[#history + 1] = entry
+        end
       end
       data.history = history
     end
@@ -554,7 +636,7 @@ end
 -- player's other settings start anew.
 function plans.player_changed_force(player, old_force_index)
   local data = plans.player_data(player)
-  data.active_plan, data.visible_plans, data.history = nil, {}, {}
+  data.active_plan, data.visible_plans, data.removed_plans, data.history = nil, {}, {}, {}
   data.renaming, data.confirm_delete = nil, nil
   local old, new = storage.forces[old_force_index], plans.force_data(player.force)
   if not old or old == new then return end
@@ -608,6 +690,14 @@ function plans.export(player, plan_id)
         points[#points + 1] = round(point.x)
         points[#points + 1] = round(point.y)
       end
+      local inside
+      if shape.inside then
+        inside = {}
+        for i, row in ipairs(shape.inside.rows) do
+          inside[i] = { math.floor((row[1] + shape.inside.y) * 1000 + 0.5) / 1000 }
+          for k = 2, #row do inside[i][k] = round(row[k] + shape.inside.x) end
+        end
+      end
       format = math.max(format, FORMAT_OF_TYPE[shape.type] or FORMAT)
       entries[#entries + 1] = {
         type = shape.type,
@@ -620,6 +710,8 @@ function plans.export(player, plan_id)
         fill = shape.filled and shape.fill and color.to_hex(shape.fill) or nil,
         preset = shape.preset,
         closed = shape.closed or nil,
+        pieces = shape.pieces,
+        inside = inside,
         sprite = shape.sprite,
         text = shape.text,
         size = shape.size and round(shape.size) or nil
@@ -634,9 +726,41 @@ local function number_within(value, low, high)
   return type(value) == "number" and value >= low and value <= high
 end
 
-local POINTS_NEEDED = { free = 1, line = 2, arrow = 2, square = 2, circle = 2, preset = 2, path = 6, text = 1, icon = 1 }
-local ANY_NUMBER = { free = true, path = true }
+local POINTS_NEEDED = { free = 1, line = 2, arrow = 2, square = 2, circle = 2, preset = 2, path = 6, cut = 0, text = 1, icon = 1 }
+local ANY_NUMBER = { free = true, path = true, cut = true }
 
+-- What the eraser has left of a shape. Returns nil when the lines or the inside don't make sense.
+local function read_cut(entry, points)
+  local pieces, inside, total, numbers = {}, nil, 0, 0
+  if type(entry.pieces) ~= "table" then return nil end
+  for i, piece in ipairs(entry.pieces) do
+    if type(piece) ~= "table" or not number_within(piece.count, 1, #points) or piece.count % 1 ~= 0 then return nil end
+    if piece.head ~= nil and not number_within(piece.head, 0, MAX_WIDTH) then return nil end
+    pieces[i] = { count = piece.count, head = piece.head, closed = piece.closed == true or nil, thin = piece.thin == true or nil }
+    total = total + piece.count
+  end
+  if total ~= #points then return nil end
+  if entry.inside ~= nil then
+    if type(entry.inside) ~= "table" or #entry.inside < 2 then return nil end
+    local rows = {}
+    for i, row in ipairs(entry.inside) do
+      if type(row) ~= "table" or #row % 2 ~= 1 then return nil end
+      rows[i] = {}
+      for k, value in ipairs(row) do
+        if not number_within(value, -MAX_COORDINATE, MAX_COORDINATE) or k > 2 and value < row[k - 1] then return nil end
+        rows[i][k] = value
+      end
+      if i > 1 and row[1] <= rows[i - 1][1] then return nil end
+      numbers = numbers + #row
+    end
+    if #rows[1] == 1 or #rows[#rows] == 1 then return nil end
+    inside = { x = 0, y = 0, rows = rows }
+  end
+  if #points == 0 and not inside then return nil end
+  return pieces, inside, numbers
+end
+
+-- Returns the shape and how many numbers it holds besides its points.
 local function read_shape(entry, player)
   if type(entry) ~= "table" or type(entry.type) ~= "string" or not drawing.is_type(entry.type) then return nil end
   if type(entry.points) ~= "table" then return nil end
@@ -653,6 +777,11 @@ local function read_shape(entry, player)
   if entry.type == "path" and (#points % 3 ~= 0 or #points > 3 * paths.MAX_DOTS) then return nil end
 
   -- A planet this save doesn't have: the shape goes where the player is looking.
+  local pieces, inside, numbers
+  if entry.type == "cut" then
+    pieces, inside, numbers = read_cut(entry, points)
+    if not pieces then return nil end
+  end
   local surface = type(entry.surface) == "string" and game.get_surface(entry.surface) or player.surface
   local shape = { type = entry.type, surface = surface.index, points = points, objects = {} }
   if entry.type == "icon" then
@@ -669,7 +798,8 @@ local function read_shape(entry, player)
       if type(entry.line) ~= "string" or not strokes.is_style(entry.line) then return nil end
       if entry.line ~= "solid" then shape.line = entry.line end
     end
-    shape.filled = entry.filled == true and (entry.type == "square" or entry.type == "circle" or entry.type == "preset" or entry.type == "path" and entry.closed == true)
+    shape.filled = entry.filled == true and (entry.type == "square" or entry.type == "circle" or entry.type == "preset" or entry.type == "path" and entry.closed == true or inside ~= nil)
+    shape.pieces, shape.inside = pieces, inside
     if shape.filled and entry.fill ~= nil then
       shape.fill = color.from_hex(entry.fill)
       if not shape.fill then return nil end
@@ -680,7 +810,7 @@ local function read_shape(entry, player)
       shape.preset = entry.preset
     end
   end
-  return shape
+  return shape, numbers
 end
 
 -- The game itself crashes on JSON with a hundred thousand brackets inside each other, so those are counted first. Brackets
@@ -728,9 +858,9 @@ function plans.import(player, text)
   if #data.shapes > MAX_IMPORT_SHAPES then return nil, "map-planner.import-too-large" end
   local sound, point_count = {}, 0
   for _, entry in ipairs(data.shapes) do
-    local shape = read_shape(entry, player)
+    local shape, numbers = read_shape(entry, player)
     if not shape then return nil, "map-planner.import-invalid" end
-    point_count = point_count + #shape.points
+    point_count = point_count + #shape.points + (numbers or 0) / 2
     if point_count > MAX_IMPORT_POINTS then return nil, "map-planner.import-too-large" end
     sound[#sound + 1] = shape
   end

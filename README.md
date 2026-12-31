@@ -16,7 +16,8 @@ A mod for [Factorio](https://www.factorio.com) 2.1.
 - **Free shapes:** place the dots yourself, with straight sides or smooth curves. Move the dots and bend the curves whenever you like, as in a drawing program
 - **Text** in three sizes, typed right where you click
 - **Icons** of any item, fluid or signal
-- **Move and erase** anything you have drawn, with 200 steps of undo
+- **Eraser:** click to erase a whole drawing, or hold Shift to erase only the part under the mouse, in three sizes
+- **Move** anything you have drawn, with 200 steps of undo
 - **Any color:** ten color squares you can change, a color wheel, sliders and color codes
 
 ![Seven kinds of line](pictures/2-lines.jpg)
@@ -27,6 +28,8 @@ A mod for [Factorio](https://www.factorio.com) 2.1.
 
 ![Free shapes](pictures/5-free-shapes.jpg)
 
+![The eraser](pictures/11-eraser.jpg)
+
 ![Words and icons](pictures/6-words-and-icons.jpg)
 
 Hold **Shift** while drawing to follow the grid.
@@ -35,7 +38,8 @@ Hold **Shift** while drawing to follow the grid.
 
 - Make as many plans as you like, and show or hide each one.
 - Plans show on the map and on the ground. You can also show them on the map only.
-- **Share a plan** and your whole team can see it, draw on it, change it and delete it. **Keep it private** and only you see it.
+- **New plans are private:** only you see them. **Share a plan** and your whole team can see it, draw on it and change it.
+- Deleting a teammate's plan only takes it off your own list. They keep it.
 - Hiding a plan only changes your own view, never your team's.
 - **Opacity:** make a plan see-through with a slider, so you can still see what lies underneath.
 - **Duplicate** a plan to try out another idea.

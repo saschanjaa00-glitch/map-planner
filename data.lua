@@ -1,5 +1,6 @@
 -- The drawing tool, the keys and the shortcut. The styles are in data-final-fixes.lua.
-local BRUSH = "__core__/graphics/icons/mip/brush-icon.png"
+-- A drafting pencil, or the game's own picture for drawing when Legends of Everwood gives it another look.
+local PEN = mods["lunas-core"] and "__core__/graphics/icons/mip/brush-icon.png" or "__map-planner__/graphics/free.png"
 
 -- The mod draws its own live preview, so the game's selection box stays invisible.
 local function selection()
@@ -19,7 +20,7 @@ for index, tool in ipairs({ "free", "line", "arrow", "square", "circle", "preset
       type = "selection-tool",
       name = "map-planner-tool-" .. tool,
       localised_name = { "map-planner.tool-" .. tool },
-      icon = BRUSH,
+      icon = PEN,
       icon_size = 64,
       flags = { "only-in-cursor", "not-stackable", "spawnable" },
       hidden = true,
@@ -68,9 +69,9 @@ data:extend({
     action = "lua",
     toggleable = true,
     associated_control_input = "map-planner-toggle",
-    icon = BRUSH,
+    icon = PEN,
     icon_size = 64,
-    small_icon = BRUSH,
+    small_icon = PEN,
     small_icon_size = 64
   }
 })

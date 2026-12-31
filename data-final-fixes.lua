@@ -77,16 +77,22 @@ local function game_picture(name)
   return picture.filename, picture.size or picture.width
 end
 
+-- Freehand is a drafting pencil. Everwood has a picture of its own for drawing, which takes its place.
+local pencil = everwood and table.deepcopy(pictures.brush_icon)
+  or { filename = "__map-planner__/graphics/free.png", size = 64, scale = 0.5, flags = { "gui-icon" } }
+pencil.type, pencil.name = "sprite", "map-planner-free"
+data:extend({ pencil })
+
 -- The item in the hand looks like the tool's button.
 for tool, name in pairs({
-  free = "brush_icon", line = "line_icon", square = "brush_square_shape", circle = "brush_circle_shape", icon = "custom_tag_icon", eraser = "trash"
+  line = "line_icon", square = "brush_square_shape", circle = "brush_circle_shape", icon = "custom_tag_icon", eraser = "trash"
 }) do
   local item = data.raw["selection-tool"]["map-planner-tool-" .. tool]
   item.icon, item.icon_size = game_picture(name)
 end
-for tool, name in pairs({ arrow = "arrow", preset = "shapes", path = "path", points = "points", text = "text", move = "move" }) do
+for tool, name in pairs({ free = "free", arrow = "arrow", preset = "shapes", path = "path", points = "points", text = "text", move = "move" }) do
   local item, picture = data.raw["selection-tool"]["map-planner-tool-" .. tool], data.raw.sprite["map-planner-" .. name]
-  item.icon, item.icon_size = picture.filename, picture.size
+  item.icon, item.icon_size = picture.filename, picture.size or picture.width
 end
 
 -- The windows have no width of their own: they fit themselves around the column, whatever the frames of a look take up.

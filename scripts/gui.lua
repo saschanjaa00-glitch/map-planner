@@ -32,7 +32,7 @@ local MIN_OPACITY = plans.MIN_OPACITY * 100
 local WINDOW_WIDTH = 364 -- the planner and the color box, with their frames
 
 local TOOL_SPRITES = {
-  free = "utility/brush_icon",
+  free = "map-planner-free",
   line = "utility/line_icon",
   arrow = "map-planner-arrow",
   square = "utility/brush_square_shape",
@@ -586,7 +586,7 @@ function gui.add_button(player)
   local flow = mod_gui.get_button_flow(player)
   if flow[BUTTON] then flow[BUTTON].destroy() end
   flow.add({
-    type = "sprite-button", name = BUTTON, style = mod_gui.button_style, sprite = "utility/brush_icon",
+    type = "sprite-button", name = BUTTON, style = mod_gui.button_style, sprite = "map-planner-free",
     mouse_button_filter = { "left", "right" },
     tooltip = { "map-planner.button-tooltip" }, toggled = get_window(player) ~= nil, tags = { map_planner = "toggle" }
   })

@@ -593,7 +593,7 @@ function gui.add_button(player)
   local flow = mod_gui.get_button_flow(player)
   if flow[BUTTON] then flow[BUTTON].destroy() end
   flow.add({
-    type = "sprite-button", name = BUTTON, style = mod_gui.button_style, sprite = "map-planner-free",
+    type = "sprite-button", name = BUTTON, style = mod_gui.button_style, sprite = "map-planner-planner",
     mouse_button_filter = { "left", "right" },
     tooltip = { "map-planner.button-tooltip" }, toggled = get_window(player) ~= nil, tags = { map_planner = "toggle" }
   })

@@ -16,7 +16,7 @@ A mod for [Factorio](https://www.factorio.com) 2.1.
 - **Free shapes:** place the dots yourself, with straight sides or smooth curves. Move the dots and bend the curves whenever you like, as in a drawing program
 - **Text** in three sizes, typed right where you click
 - **Icons** of any item, fluid or signal
-- **Eraser:** click to erase a whole drawing, or hold Shift to erase only the part under the mouse, in three sizes
+- **Eraser:** click to erase a whole drawing, or hold Shift to erase only the part under the mouse, in three sizes. A drawing that is cut in parts becomes separate drawings. Hold Ctrl + Shift and drag a box to erase everything inside it
 - **Move** anything you have drawn, with 200 steps of undo
 - **Any color:** ten color squares you can change, a color wheel, sliders and color codes
 

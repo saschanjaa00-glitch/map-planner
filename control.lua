@@ -128,6 +128,7 @@ end
 
 script.on_event(defines.events.on_player_selected_area, finish)
 script.on_event(defines.events.on_player_alt_selected_area, finish) -- with Shift held
+script.on_event(defines.events.on_player_super_forced_selected_area, finish) -- with Ctrl and Shift held
 script.on_event(defines.events.on_player_reverse_selected_area, finish_reverse)
 script.on_event(defines.events.on_player_alt_reverse_selected_area, finish_reverse)
 

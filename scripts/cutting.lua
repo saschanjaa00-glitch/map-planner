@@ -1,6 +1,7 @@
--- Takes a part out of a drawing, for the eraser with Shift held.
+-- Takes a part out of a drawing, for the eraser with Shift, or Ctrl and Shift, held.
 --
--- A drawing that has lost a part becomes a shape of the type "cut". It is still one drawing, made of what is left:
+-- What is left of a drawing is of the type "cut". Parts that no longer hang together become a drawing each, see
+-- cutting.split. Such a shape is made of:
 --   points   the points of all remaining lines, one line after the other
 --   pieces   one entry for each of those lines:
 --              count    how many of the points belong to it
@@ -18,6 +19,7 @@ local cutting = {}
 
 local CIRCLE_CORNERS = 96
 local BESIDE = 0.002     -- how far above and below a corner the rows lie, since the width may jump there
+local LEVEL = 0.02       -- rows nearer to each other than this lie on both sides of a level edge
 local MAX_ROWS = 1200    -- of one inside. Beyond that it gets a little coarser
 local MAX_STRIP = 800    -- corners of one polygon
 -- Where the rows of a round hole lie, in shares of its radius.
@@ -76,15 +78,75 @@ local function covered(a, b, p, q, distance)
   return low, high
 end
 
+-- Erasers ----------------------------------------------------------------------------------------------------------------
+--
+--   from, to, radius         what it reaches: all between the two corners, and a radius around that
+--   covered(a, b, margin)    the part of the way from a to b that it takes, as two shares. nil for none
+--   heights                  where the rows of an inside have to lie to follow its edge
+--   sides                    the upright sides of a box
+--   tolerance, coarsest      how exact those rows are, in tiles, and how coarse they may get when there are too many
+
+-- A round eraser that goes straight from p to q.
+function cutting.sweep(p, q, radius)
+  local top, bottom = math.min(p.y, q.y) - radius, math.max(p.y, q.y) + radius
+  local heights = { top - 2 * BESIDE, bottom + 2 * BESIDE }
+  for _, share in ipairs(HOLE_ROWS) do
+    heights[#heights + 1] = p.y + share * radius
+    if q.y ~= p.y then heights[#heights + 1] = q.y + share * radius end
+  end
+  local count = math.min(40, math.floor((bottom - top) / radius * 2))
+  for i = 1, count do heights[#heights + 1] = top + (bottom - top) * i / (count + 1) end
+  table.sort(heights)
+  return {
+    from = p, to = q, radius = radius, heights = heights, tolerance = math.max(0.004, radius / 40), coarsest = radius,
+    covered = function(a, b, margin) return covered(a, b, p, q, radius + margin) end
+  }
+end
+
+-- All of an upright box between two corners.
+function cutting.box(p, q)
+  local left, right, top, bottom = math.min(p.x, q.x), math.max(p.x, q.x), math.min(p.y, q.y), math.max(p.y, q.y)
+  return {
+    from = { x = left, y = top }, to = { x = right, y = bottom }, radius = 0, tolerance = 0.004, coarsest = 1,
+    sides = { left, right },
+    heights = { top - 2 * BESIDE, top, bottom, bottom + 2 * BESIDE },
+    covered = function(a, b, margin)
+      local from, to = 0, 1
+      local function between(start, change, least, most)
+        if math.abs(change) < 1e-9 then
+          if start < least or start > most then from, to = 1, 0 end
+          return
+        end
+        local one, two = (least - start) / change, (most - start) / change
+        from, to = math.max(from, math.min(one, two)), math.min(to, math.max(one, two))
+      end
+      between(a.x, b.x - a.x, left - margin, right + margin)
+      between(a.y, b.y - a.y, top - margin, bottom + margin)
+      if from <= to then return from, to end
+    end
+  }
+end
+
 -- Rows -------------------------------------------------------------------------------------------------------------------
 
 local function overlap(a, i, b, k) return a[i + 1] > b[k] and b[k + 1] > a[i] end
+
+-- Whether the parts of two rows belong together one by one. Right at a level edge one part may end where another begins.
+local function in_pairs(top, bottom)
+  if #top ~= #bottom then return false end
+  if bottom[1] - top[1] < LEVEL then
+    for i = 2, #top, 2 do
+      if not overlap(top, i, bottom, i) then return false end
+    end
+  end
+  return true
+end
 
 -- What is filled between two rows, as a list of { top left, top right, bottom left, bottom right }. Where one part turns
 -- into two, the hollow between them starts in a point. A part without a counterpart ends in a point.
 local function bands(top, bottom)
   local list = {}
-  if #top == #bottom then
+  if in_pairs(top, bottom) then
     for i = 2, #top, 2 do list[#list + 1] = { top[i], top[i + 1], bottom[i], bottom[i + 1] } end
     return list
   end
@@ -216,21 +278,39 @@ local function without(row, left, right)
   return result, changed
 end
 
--- The rows that are left after a sweep. nil when it takes nothing.
-local function cut_rows(rows, p, q, radius)
+-- The rows that are left after an eraser has gone over an inside. nil when it takes nothing.
+local function cut_rows(inside, eraser)
+  local rows, x, y = inside.rows, inside.x, inside.y
   local first, last = rows[1], rows[#rows]
-  local top, bottom = math.min(p.y, q.y) - radius, math.max(p.y, q.y) + radius
+  local top, bottom = eraser.from.y, eraser.to.y
+  top, bottom = math.min(top, bottom) - eraser.radius - y, math.max(top, bottom) + eraser.radius - y
   if not first or bottom < first[1] or top > last[1] then return nil end
-  local heights = { top - 2 * BESIDE, bottom + 2 * BESIDE }
-  for _, share in ipairs(HOLE_ROWS) do
-    heights[#heights + 1] = p.y + share * radius
-    if q.y ~= p.y then heights[#heights + 1] = q.y + share * radius end
+  local heights = {}
+  for i, height in ipairs(eraser.heights) do heights[i] = height - y end
+  -- A corner arises where an upright side of a box crosses a slanted side of the inside, so a row goes there too.
+  for _, side in ipairs(eraser.sides or {}) do
+    for i = 2, #rows do
+      local above, below = rows[i - 1], rows[i]
+      if below[1] > top and above[1] < bottom then
+        for _, band in ipairs(bands(above, below)) do
+          for k = 1, 2 do
+            local from, to = band[k] + x - side, band[k + 2] + x - side
+            if from * to < 0 then
+              local height = above[1] + (below[1] - above[1]) * from / (from - to)
+              -- One on either side as well: a tip right at the crossing is too narrow to keep.
+              for near = -1, 1 do
+                local at = height + near * 0.02
+                if at > top and at < bottom then heights[#heights + 1] = at end
+              end
+            end
+          end
+        end
+      end
+    end
   end
-  local count = math.min(40, math.floor((bottom - top) / radius * 2))
-  for i = 1, count do heights[#heights + 1] = top + (bottom - top) * i / (count + 1) end
   table.sort(heights)
-
-  local left, right = math.min(p.x, q.x) - radius - 1, math.max(p.x, q.x) + radius + 1
+  local left = math.min(eraser.from.x, eraser.to.x) - eraser.radius - 1 - x
+  local right = math.max(eraser.from.x, eraser.to.x) + eraser.radius + 1 - x
   -- Only the rows around the sweep change, from the last one above it to the first one below.
   local from_row, to_row = 1, #rows
   while from_row < #rows and rows[from_row + 1][1] < heights[1] do from_row = from_row + 1 end
@@ -238,7 +318,7 @@ local function cut_rows(rows, p, q, radius)
   local result, changed = {}, false
   local function add(row)
     if row[1] >= top and row[1] <= bottom then
-      local from, to = covered({ x = left, y = row[1] }, { x = right, y = row[1] }, p, q, radius)
+      local from, to = eraser.covered({ x = left + x, y = row[1] + y }, { x = right + x, y = row[1] + y }, 0)
       if from and to > from then
         local cut
         row, cut = without(row, left + (right - left) * from, left + (right - left) * to)
@@ -258,7 +338,7 @@ local function cut_rows(rows, p, q, radius)
     add(row)
   end
   if not changed then return nil end
-  local tolerance = math.max(0.004, radius / 40)
+  local tolerance = eraser.tolerance
   local new = {}
   for i = 1, from_row - 1 do new[i] = rows[i] end
   for _, row in ipairs(thin_out(result, tolerance)) do
@@ -267,7 +347,7 @@ local function cut_rows(rows, p, q, radius)
     new[#new + 1] = rounded
   end
   for i = to_row + 1, #rows do new[#new + 1] = rows[i] end
-  while #new > MAX_ROWS and tolerance < radius do
+  while #new > MAX_ROWS and tolerance < eraser.coarsest do
     tolerance = tolerance * 2
     new = thin_out(new, tolerance)
   end
@@ -388,11 +468,11 @@ local function length_of(points)
   return length
 end
 
--- Adds what is left of a line to a list. Returns true when the sweep takes some of it.
-local function cut_line(line, p, q, radius, width, result)
+-- Adds what is left of a line to a list. Returns true when the eraser takes some of it.
+local function cut_line(line, eraser, width, result)
   local points, head, changed = line.points, line.head, false
   if #points == 1 then
-    if covered(points[1], points[1], p, q, radius + width / 2) then return true end
+    if eraser.covered(points[1], points[1], width / 2) then return true end
     result[#result + 1] = line
     return false
   end
@@ -401,7 +481,7 @@ local function cut_line(line, p, q, radius, width, result)
     local length = apart(before, tip)
     local share = math.min(1, head / math.max(length, 1e-6))
     local base = { x = tip.x + (before.x - tip.x) * share, y = tip.y + (before.y - tip.y) * share }
-    if covered(base, tip, p, q, radius + head * 0.25) then
+    if eraser.covered(base, tip, head * 0.25) then
       -- An arrowhead goes as a whole.
       changed, head = true, nil
       local shaft = {}
@@ -410,7 +490,7 @@ local function cut_line(line, p, q, radius, width, result)
       points = shaft
     end
   end
-  local distance = radius + width * math.min(2, strokes.reach(line.look))
+  local distance = width * math.min(2, strokes.reach(line.look))
   local pieces, piece = {}, {}
   local function finish(at_end)
     if #piece > 1 and length_of(piece) > math.max(0.02, width / 8) then
@@ -421,7 +501,7 @@ local function cut_line(line, p, q, radius, width, result)
   local starts_whole
   for i = 2, #points do
     local a, b = points[i - 1], points[i]
-    local from, to = covered(a, b, p, q, distance)
+    local from, to = eraser.covered(a, b, distance)
     if from and to - from < 1e-9 then from = nil end -- it only brushes past
     if #piece == 0 and (not from or from > 0) then piece[1] = a end
     if i == 2 then starts_whole = #piece > 0 end
@@ -450,28 +530,10 @@ end
 -- Whether the eraser can take a part of such a shape. Words and icons stay whole.
 function cutting.can_cut(shape) return shape.type ~= "text" and shape.type ~= "icon" end
 
--- What is left of a shape when a round eraser sweeps from p to q: a new shape, or false when it is all gone. nil when the
--- sweep takes nothing of it.
-function cutting.cut(shape, p, q, radius)
-  local lines, inside = parts(shape)
-  if not lines then return nil end
-  local width, left, changed = shape.width / 32, {}, false
-  for _, line in ipairs(lines) do
-    line.look = not line.thin and shape.line or nil
-    if cut_line(line, p, q, radius, line.thin and width * 0.6 or width, left) then changed = true end
-  end
-  if inside then
-    local x, y = inside.x, inside.y
-    local rows = cut_rows(inside.rows, { x = p.x - x, y = p.y - y }, { x = q.x - x, y = q.y - y }, radius)
-    if rows then
-      changed = true
-      inside = #rows > 1 and { x = x, y = y, rows = rows } or nil
-    end
-  end
-  if not changed then return nil end
-  if #left == 0 and not inside then return false end
+-- A shape made of lines and an inside, with the looks of another one.
+local function assemble(shape, lines, inside)
   local points, pieces = {}, {}
-  for i, line in ipairs(left) do
+  for i, line in ipairs(lines) do
     for _, point in ipairs(line.points) do points[#points + 1] = { x = round(point.x), y = round(point.y) } end
     pieces[i] = { count = #line.points, closed = line.closed, head = line.head, thin = line.thin }
   end
@@ -479,6 +541,223 @@ function cutting.cut(shape, p, q, radius)
     type = "cut", surface = shape.surface, points = points, pieces = pieces, inside = inside, color = shape.color, width = shape.width,
     line = shape.line, filled = inside ~= nil, fill = inside and shape.fill or nil, opacity = shape.opacity, objects = {}
   }
+end
+
+-- What an eraser leaves of a shape: a new shape, or false when it is all gone. nil when it takes nothing of it.
+function cutting.cut(shape, eraser)
+  local lines, inside = parts(shape)
+  if not lines then return nil end
+  local width, left, changed = shape.width / 32, {}, false
+  for _, line in ipairs(lines) do
+    line.look = not line.thin and shape.line or nil
+    if cut_line(line, eraser, line.thin and width * 0.6 or width, left) then changed = true end
+  end
+  if inside then
+    local rows = cut_rows(inside, eraser)
+    if rows then
+      changed = true
+      inside = #rows > 1 and { x = inside.x, y = inside.y, rows = rows } or nil
+    end
+  end
+  if not changed then return nil end
+  if #left == 0 and not inside then return false end
+  return assemble(shape, left, inside)
+end
+
+-- Splitting --------------------------------------------------------------------------------------------------------------
+
+local NEAR = 0.05    -- how far a line may lie from an inside that it belongs to
+local CRUMB = 0.002  -- an inside with a smaller area than this, in tiles, is too small to see
+
+-- Keeps track of which things hang together. Each is known by a number.
+local function groups()
+  local parent = {}
+  local function find(i)
+    parent[i] = parent[i] or i
+    while parent[i] ~= i do
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    end
+    return i
+  end
+  return find, function(i, k)
+    i, k = find(i), find(k)
+    if i ~= k then parent[math.max(i, k)] = math.min(i, k) end
+  end
+end
+
+-- Takes an inside apart into the areas that hang together, each as rows of its own.
+local function areas(rows)
+  local find, join = groups()
+  local first, count = {}, 0 -- the number of the first part of each row
+  for i, row in ipairs(rows) do
+    first[i], count = count, count + (#row - 1) / 2
+    local above = rows[i - 1]
+    if above and in_pairs(above, row) then
+      for k = 1, (#row - 1) / 2 do join(first[i - 1] + k, first[i] + k) end
+    elseif above then
+      for a = 2, #above, 2 do
+        for b = 2, #row, 2 do
+          if overlap(above, a, row, b) then join(first[i - 1] + a / 2, first[i] + b / 2) end
+        end
+      end
+    end
+  end
+  local list, by_group = {}, {}
+  for i, row in ipairs(rows) do
+    for k = 2, #row, 2 do
+      local group = find(first[i] + k / 2)
+      local area = by_group[group]
+      if not area then
+        area = {}
+        by_group[group], list[#list + 1] = area, area
+      end
+      local own = area[#area]
+      if not own or own[1] ~= row[1] then
+        own = { row[1] }
+        area[#area + 1] = own
+      end
+      own[#own + 1], own[#own + 2] = row[k], row[k + 1]
+    end
+  end
+  return list
+end
+
+local function size_of(rows)
+  local size = 0
+  for i = 2, #rows do
+    local wide = 0
+    for _, row in ipairs({ rows[i - 1], rows[i] }) do
+      for k = 2, #row, 2 do wide = wide + row[k + 1] - row[k] end
+    end
+    size = size + wide / 2 * (rows[i][1] - rows[i - 1][1])
+  end
+  return size
+end
+
+-- Whether a place, counted from where the inside lies, is on an area or right beside it.
+local function beside(rows, x, y)
+  if y < rows[1][1] - NEAR or y > rows[#rows][1] + NEAR then return false end
+  local low, high = 1, #rows
+  while high - low > 1 do
+    local middle = math.floor((low + high) / 2)
+    if rows[middle][1] <= y then low = middle else high = middle end
+  end
+  local row
+  if y <= rows[low][1] then row = rows[low] elseif y >= rows[high][1] then row = rows[high]
+  else row = row_between(rows[low], rows[high], y) end
+  for k = 2, #row, 2 do
+    if x >= row[k] - NEAR and x <= row[k + 1] + NEAR then return true end
+  end
+  return false
+end
+
+-- The shortest way from the corners of one line to another line.
+local function between_lines(a, b)
+  local nearest = math.huge
+  for _, one in ipairs({ { a, b }, { b, a } }) do
+    for _, point in ipairs(one[1]) do
+      for i = 2, #one[2] do
+        local from, to = one[2][i - 1], one[2][i]
+        local dx, dy = to.x - from.x, to.y - from.y
+        local way = dx * dx + dy * dy
+        local share = way > 0 and math.max(0, math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / way)) or 0
+        nearest = math.min(nearest, apart(point, { x = from.x + dx * share, y = from.y + dy * share }))
+      end
+    end
+  end
+  return nearest
+end
+
+-- The separate parts of a cut shape, each as a shape of its own. Every line is one, and every filled area together with the
+-- lines around it. The thin lines inside a ready-made shape go with the outline next to them.
+function cutting.split(shape)
+  local lines, inside = parts(shape)
+  local filled = {}
+  for _, rows in ipairs(inside and areas(inside.rows) or {}) do
+    if #rows > 1 and size_of(rows) >= CRUMB then filled[#filled + 1] = rows end
+  end
+  if #lines + #filled < 2 then return { shape } end
+  local find, join = groups()
+  local placed = {}
+  for i, line in ipairs(lines) do
+    local points = line.points
+    for k, point in ipairs(filled[1] and points or {}) do
+      local after = points[k + 1] or point
+      for number, rows in ipairs(filled) do
+        if beside(rows, point.x - inside.x, point.y - inside.y)
+          or beside(rows, (point.x + after.x) / 2 - inside.x, (point.y + after.y) / 2 - inside.y) then
+          join(i, #lines + number)
+          placed[i] = true
+        end
+      end
+    end
+  end
+  local thin = {}
+  for i, line in ipairs(lines) do
+    if line.thin and not placed[i] then
+      for _, k in ipairs(thin) do
+        if find(i) ~= find(k) and between_lines(line.points, lines[k].points) <= shape.width / 32 then join(i, k) end
+      end
+      thin[#thin + 1] = i
+    end
+  end
+  local homes = {}
+  for _, i in ipairs(thin) do
+    local group = find(i)
+    for k, line in ipairs(lines) do
+      if not line.thin then
+        local way = between_lines(lines[i].points, line.points)
+        if not homes[group] or way < homes[group].way then homes[group] = { way = way, line = k } end
+      end
+    end
+  end
+  for _, i in ipairs(thin) do
+    local home = homes[find(i)]
+    if home then homes[find(i)] = nil join(i, home.line) end
+  end
+  local result, by_group = {}, {}
+  local function part_of(i)
+    local group = find(i)
+    if not by_group[group] then
+      by_group[group] = { lines = {}, filled = {} }
+      result[#result + 1] = by_group[group]
+    end
+    return by_group[group]
+  end
+  for i, line in ipairs(lines) do table.insert(part_of(i).lines, line) end
+  for number, rows in ipairs(filled) do table.insert(part_of(#lines + number).filled, rows) end
+  if #result < 2 then return { shape } end
+  for i, part in ipairs(result) do
+    local own = part.filled[1]
+    if #part.filled > 1 then own = cutting.together(part.filled) end
+    result[i] = assemble(shape, part.lines, own and { x = inside.x, y = inside.y, rows = own } or nil)
+  end
+  return result
+end
+
+-- The rows of several areas of one inside in one list again.
+function cutting.together(list)
+  local by_height, heights = {}, {}
+  for _, rows in ipairs(list) do
+    for _, row in ipairs(rows) do
+      local own = by_height[row[1]]
+      if not own then
+        own = {}
+        by_height[row[1]], heights[#heights + 1] = own, row[1]
+      end
+      for k = 2, #row, 2 do own[#own + 1] = { row[k], row[k + 1] } end
+    end
+  end
+  table.sort(heights)
+  local result = {}
+  for i, height in ipairs(heights) do
+    table.sort(by_height[height], function(a, b) return a[1] < b[1] end)
+    local row = { height }
+    for _, part in ipairs(by_height[height]) do row[#row + 1], row[#row + 2] = part[1], part[2] end
+    result[i] = row
+  end
+  return result
 end
 
 -- Calls visit(points, piece) for every line of a cut shape.

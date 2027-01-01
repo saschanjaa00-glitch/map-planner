@@ -1,13 +1,12 @@
 {
   "name": "map-planner",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "title": "Map Planner",
   "author": "lobojoe",
   "factorio_version": "2.1",
   "dependencies": [
     "base >= 2.1.28",
-    "? space-age",
-    "? lunas-core"
+    "? space-age"
   ],
   "description": "Draw plans on the map and on the ground: freehand, lines, arrows, shapes, curves, text and icons, in any color. Keep a plan to yourself or share it live with your team. Everyone shows or hides plans for themselves, and plans can be sent to another save as text."
 }

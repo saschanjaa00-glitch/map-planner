@@ -15,7 +15,7 @@ local function white(tint)
 end
 
 -- The game has no pictures for these, so they come with the mod: black like the game's own, or in Everwood's colors.
-for _, name in ipairs({ "arrow", "shapes", "path", "points", "text", "move", "eraser", "shared", "private" }) do
+for _, name in ipairs({ "free", "arrow", "shapes", "path", "points", "text", "move", "eraser", "shared", "private" }) do
   data:extend({
     {
       type = "sprite",
@@ -77,11 +77,17 @@ local function game_picture(name)
   return picture.filename, picture.size or picture.width
 end
 
--- Freehand is a drafting pencil. Everwood has a picture of its own for drawing, which takes its place.
-local pencil = everwood and table.deepcopy(pictures.brush_icon)
-  or { filename = "__map-planner__/graphics/free.png", size = 64, scale = 0.5, flags = { "gui-icon" } }
-pencil.type, pencil.name = "sprite", "map-planner-free"
-data:extend({ pencil })
+-- The planner's own button.
+data:extend({
+  {
+    type = "sprite",
+    name = "map-planner-planner",
+    filename = "__map-planner__/graphics/planner" .. (everwood and "-everwood" or "") .. ".png",
+    size = 96,
+    scale = 1 / 3,
+    flags = { "gui-icon" }
+  }
+})
 
 -- The item in the hand looks like the tool's button.
 for tool, name in pairs({

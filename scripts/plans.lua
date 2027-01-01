@@ -455,22 +455,35 @@ function plans.shapes_along(plan, surface_index, from, to, reach)
   return found
 end
 
--- Takes away what lies under a sweep of the eraser. before(id) is called for every shape that is about to change, and
--- gone(id) for one that has nothing left. Words and icons stay as they are.
-function plans.erase_part(force, plan, surface_index, from, to, radius, before, gone)
+-- Takes away what an eraser from cutting.lua covers. What is left of a drawing becomes one drawing for each part.
+-- changed(id, was, ids) is called for every shape it takes something of, with a copy of the shape as it was and the ids of
+-- what there is now in its place. With whole, words and icons whose middle is covered go too. Otherwise they stay.
+function plans.erase_part(force, plan, surface_index, eraser, whole, changed)
   local near = {}
   for id, shape in pairs(plan.shapes) do
-    if shape.surface == surface_index and cutting.can_cut(shape) and drawing.is_near(shape, from, to, radius) then near[#near + 1] = id end
+    if shape.surface == surface_index and (whole or cutting.can_cut(shape)) and drawing.is_near(shape, eraser.from, eraser.to, eraser.radius) then
+      near[#near + 1] = id
+    end
   end
+  table.sort(near)
   for _, id in ipairs(near) do
-    local left = cutting.cut(plan.shapes[id], from, to, radius)
+    local shape, left = plan.shapes[id], nil
+    if cutting.can_cut(shape) then left = cutting.cut(shape, eraser)
+    elseif eraser.covered(shape.points[1], shape.points[1], 0) then left = false end
     if left ~= nil then
-      before(id)
-      if left then plans.put_shape(force, plan, id, left)
-      else
-        plans.remove_shape(plan, id)
-        gone(id)
-      end
+      local was, ids = plans.snapshot(plan, id), {}
+      if left then
+        local split = cutting.split(left)
+        -- An import takes no more drawings than this.
+        if table_size(plan.shapes) + plans.waiting(plan) + #split - 1 > MAX_IMPORT_SHAPES then split = { left } end
+        for i, part in ipairs(split) do
+          if i == 1 then
+            plans.put_shape(force, plan, id, part)
+            ids[1] = id
+          else ids[i] = plans.add_shape(force, plan, part) end
+        end
+      else plans.remove_shape(plan, id) end
+      changed(id, was, ids)
     end
   end
 end

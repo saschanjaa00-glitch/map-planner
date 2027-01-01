@@ -35,7 +35,7 @@ jobs:
           folder="${name}_${version}"
           mkdir -p "$RUNNER_TEMP/pack/$folder"
           # Everything except the files that are only for GitHub.
-          tar -c --exclude=./.git --exclude=./.github --exclude=./.gitignore --exclude=./README.md --exclude=./pictures --exclude='*.zip' . | tar -x -C "$RUNNER_TEMP/pack/$folder"
+          tar -c --exclude=./.git --exclude=./.github --exclude=./.gitignore --exclude=./README.md --exclude=./pictures --exclude=./portal --exclude='*.zip' . | tar -x -C "$RUNNER_TEMP/pack/$folder"
           (cd "$RUNNER_TEMP/pack" && zip -qr "$folder.zip" "$folder")
           echo "MOD_NAME=$name" >> "$GITHUB_ENV"
           echo "MOD_ZIP=$RUNNER_TEMP/pack/$folder.zip" >> "$GITHUB_ENV"

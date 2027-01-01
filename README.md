@@ -6,7 +6,7 @@ A mod for [Factorio](https://www.factorio.com) 2.1.
 
 **Plan your factory before you build it.** Draw straight on the map or on the ground, keep your plans to yourself, or share them live with your team.
 
-![The window](pictures/1-the-window.jpg)
+![The window](pictures/01-the-window.jpg)
 
 ## Drawing tools
 
@@ -20,17 +20,17 @@ A mod for [Factorio](https://www.factorio.com) 2.1.
 - **Move** anything you have drawn, with 200 steps of undo
 - **Any color:** ten color squares you can change, a color wheel, sliders and color codes
 
-![Seven kinds of line](pictures/2-lines.jpg)
+![Seven kinds of line](pictures/02-lines.jpg)
 
-![Ready-made shapes](pictures/3-shapes.jpg)
+![Ready-made shapes](pictures/03-shapes.jpg)
 
-![Border and fill colors](pictures/4-colors.jpg)
+![Free shapes](pictures/04-free-shapes.jpg)
 
-![Free shapes](pictures/5-free-shapes.jpg)
+![Words and icons](pictures/05-words-and-icons.jpg)
 
-![The eraser](pictures/11-eraser.jpg)
+![The eraser](pictures/06-eraser.jpg)
 
-![Words and icons](pictures/6-words-and-icons.jpg)
+![Border and fill colors](pictures/07-colors.jpg)
 
 Hold **Shift** while drawing to follow the grid.
 
@@ -45,11 +45,11 @@ Hold **Shift** while drawing to follow the grid.
 - **Duplicate** a plan to try out another idea.
 - **Export** a plan as text and **import** it in another save, or send it to a friend.
 
-![Shared and private plans](pictures/7-sharing.jpg)
+![On the map and on the ground](pictures/08-on-the-ground.jpg)
 
-![On the map and on the ground](pictures/8-on-the-ground.jpg)
+![Shared and private plans](pictures/09-sharing.jpg)
 
-![Opacity](pictures/9-opacity.jpg)
+![Opacity](pictures/10-opacity.jpg)
 
 ## How to start
 
@@ -73,7 +73,7 @@ You can change the first two in the game under Settings, Controls, in the sectio
 - Very big plans have a limit. The mod tells you when it's time to start a new plan.
 - With Legends of Everwood installed, the planner takes on its look, and the bots become owls.
 
-![With Legends of Everwood](pictures/10-legends-of-everwood.jpg)
+![With Legends of Everwood](pictures/extra/legends-of-everwood.jpg)
 
 ## Install
 

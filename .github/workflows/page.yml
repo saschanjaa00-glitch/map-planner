@@ -1,0 +1,22 @@
+# Updates the text and the pictures of the mod's page when they change here. No new version is needed.
+name: Update the mod page
+
+on:
+  push:
+    branches: [main]
+    paths: ["portal/**", "pictures/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash .github/page.sh
+        env:
+          PORTAL: https://mods.factorio.com
+          MOD_NAME: map-planner
+          KEY: ${{ secrets.FACTORIO_API_KEY }}

@@ -6,6 +6,7 @@ Date: 2027-01-01
     - Hold Ctrl + Shift with the eraser and drag a box to erase everything inside it.
   Graphics:
     - A new pencil for the planner button, the shortcut and the freehand tool.
+    - The tool pictures beside the mouse are white with a thin dark edge, so they are easy to see on the map and on the ground.
 ---------------------------------------------------------------------------------------------------
 Version: 1.12.0
 Date: 2026-12-31

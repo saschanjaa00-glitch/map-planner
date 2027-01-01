@@ -89,16 +89,14 @@ data:extend({
   }
 })
 
--- The item in the hand looks like the tool's button.
-for tool, name in pairs({
-  line = "line_icon", square = "brush_square_shape", circle = "brush_circle_shape", icon = "custom_tag_icon"
-}) do
-  local item = data.raw["selection-tool"]["map-planner-tool-" .. tool]
-  item.icon, item.icon_size = game_picture(name)
-end
-for tool, name in pairs({ free = "free", arrow = "arrow", preset = "shapes", path = "path", points = "points", text = "text", move = "move", eraser = "eraser" }) do
-  local item, picture = data.raw["selection-tool"]["map-planner-tool-" .. tool], data.raw.sprite["map-planner-" .. name]
-  item.icon, item.icon_size = picture.filename, picture.size or picture.width
+-- The item in the hand looks like the tool's button. The game's look has black buttons, which would get lost on the map and
+-- on the ground, so there the hand gets the same pictures in white with a thin dark edge.
+for _, tool in ipairs({ "free", "line", "arrow", "square", "circle", "preset", "path", "points", "text", "icon", "move", "eraser" }) do
+  local item, sprite = data.raw["selection-tool"]["map-planner-tool-" .. tool], data.raw.sprite["map-planner-" .. (tool == "preset" and "shapes" or tool)]
+  local from_game = ({ line = "line_icon", square = "brush_square_shape", circle = "brush_circle_shape", icon = "custom_tag_icon" })[tool]
+  if not everwood then item.icon, item.icon_size = "__map-planner__/graphics/hand-" .. tool .. ".png", 64
+  elseif from_game then item.icon, item.icon_size = game_picture(from_game)
+  else item.icon, item.icon_size = sprite.filename, sprite.size end
 end
 
 -- The windows have no width of their own: they fit themselves around the column, whatever the frames of a look take up.

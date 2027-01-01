@@ -1,6 +1,6 @@
 -- The drawing tool, the keys and the shortcut. The styles are in data-final-fixes.lua.
--- A map with a pencil: black like the game's own, or in color when Legends of Everwood gives the game its look.
-local PICTURE = "__map-planner__/graphics/planner" .. (mods["lunas-core"] and "-everwood" or "") .. ".png"
+-- A pencil, black like the game's own pictures, or a quill in color when Legends of Everwood gives the game its look.
+local PICTURE = "__map-planner__/graphics/planner" .. ((mods["everwood-core"] or mods["lunas-core"]) and "-everwood" or "") .. ".png"
 
 -- The mod draws its own live preview, so the game's selection box stays invisible.
 local function selection()

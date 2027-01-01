@@ -5,7 +5,7 @@ Date: 2027-01-01
     - When the eraser cuts a drawing into parts, each part becomes a drawing of its own. Undo joins them again.
     - Hold Ctrl + Shift with the eraser and drag a box to erase everything inside it.
   Graphics:
-    - A new icon for the planner button and the shortcut, a map with a pencil.
+    - A new pencil for the planner button, the shortcut and the freehand tool.
 ---------------------------------------------------------------------------------------------------
 Version: 1.12.0
 Date: 2026-12-31

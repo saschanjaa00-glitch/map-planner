@@ -50,7 +50,7 @@ plans.MIN_OPACITY = 0.1 -- less would look as if the plan were gone
 -- Storage --------------------------------------------------------------------------------------------------------------
 
 function plans.with_everwood()
-  return script.active_mods["lunas-core"] ~= nil
+  return (script.active_mods["everwood-core"] or script.active_mods["lunas-core"]) ~= nil
 end
 
 function plans.init_storage()

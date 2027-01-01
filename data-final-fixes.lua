@@ -6,7 +6,7 @@ local color = require("scripts.color")
 local strokes = require("scripts.strokes")
 local WHITE = "__core__/graphics/white-square.png"
 
-local everwood = mods["lunas-core"] ~= nil
+local everwood = (mods["everwood-core"] or mods["lunas-core"]) ~= nil
 local plank = everwood and styles.lunas_plank_button ~= nil
 local heading_font = everwood and data.raw.font["lunas-head"] and "lunas-head" or "default-bold"
 

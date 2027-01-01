@@ -1,5 +1,9 @@
 **Plan your factory before you build it.** Draw straight on the map or on the ground, keep your plans to yourself, or share them live with your team.
 
+[![Watch the trailer](https://raw.githubusercontent.com/saschanjaa00-glitch/map-planner/main/portal/trailer.jpg)](https://youtu.be/leedrX2J3wg)
+
+[Watch the trailer on YouTube](https://youtu.be/leedrX2J3wg)
+
 ## Drawing tools
 
 - **Freehand, lines and arrows** in three thicknesses

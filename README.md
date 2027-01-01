@@ -6,6 +6,8 @@ A mod for [Factorio](https://www.factorio.com) 2.1.
 
 **Plan your factory before you build it.** Draw straight on the map or on the ground, keep your plans to yourself, or share them live with your team.
 
+[![Watch the trailer](portal/trailer.jpg)](https://youtu.be/leedrX2J3wg)
+
 ![The window](pictures/01-the-window.jpg)
 
 ## Drawing tools
